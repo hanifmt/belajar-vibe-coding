@@ -33,6 +33,19 @@ After applying the database migrations, register a user with `POST /api/users`:
 
 A successful registration returns HTTP `201` with `{"data":"OK"}`. An email that is already registered returns HTTP `409` with `{"error":"Email sudah terdaftar"}`. Passwords are stored as bcrypt hashes and are never included in the response.
 
+## User login
+
+Log in with an existing account using `POST /api/users/login`:
+
+```json
+{
+  "email": "admin@mail.com",
+  "password": "admin"
+}
+```
+
+A successful login returns HTTP `200` with `{"data":"<UUID session>"}`. The returned token is a secret bearer credential and should be stored securely by the client. An unknown email or incorrect password returns HTTP `401` with `{"error":"Email atau password salah"}`.
+
 ## Database schema and migrations
 
 Define tables in `src/db/schema.ts`. Generate a migration after making schema changes with:

@@ -1,4 +1,5 @@
 import {
+  index,
   int,
   mysqlTable,
   timestamp,
@@ -18,7 +19,25 @@ export const users = mysqlTable(
   (table) => [uniqueIndex("users_email_unique").on(table.email)],
 );
 
-export const schema = { users };
+export const sessions = mysqlTable(
+  "sessions",
+  {
+    id: int("id").autoincrement().primaryKey(),
+    token: varchar("token", { length: 255 }).notNull(),
+    userId: int("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+  },
+  (table) => [
+    uniqueIndex("sessions_token_unique").on(table.token),
+    index("sessions_user_id_idx").on(table.userId),
+  ],
+);
+
+export const schema = { users, sessions };
 
 export type User = typeof users.$inferSelect;
 export type NewUser = typeof users.$inferInsert;
+export type Session = typeof sessions.$inferSelect;
+export type NewSession = typeof sessions.$inferInsert;
