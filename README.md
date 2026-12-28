@@ -75,6 +75,16 @@ A missing, malformed, or unknown token returns HTTP `401`:
 }
 ```
 
+## User logout
+
+Delete the current session using `DELETE /api/users/logout`:
+
+```http
+Authorization: Bearer <token>
+```
+
+A successful logout returns HTTP `200` with `{"data":"OK"}` and deletes only the session associated with the supplied token. A missing, malformed, or unknown token returns HTTP `401` with `{"error":"Unauthorized"}`.
+
 ## Database schema and migrations
 
 Define tables in `src/db/schema.ts`. Generate a migration after making schema changes with:

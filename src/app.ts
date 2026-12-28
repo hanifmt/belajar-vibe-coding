@@ -4,10 +4,12 @@ import { createUsersRoute } from "./routes/users-route";
 import {
   getCurrentUser,
   loginUser,
+  logoutUser,
   registerUser,
   type CurrentUserResult,
   type LoginUserInput,
   type LoginUserResult,
+  type LogoutResult,
   type RegisterUserInput,
   type RegisterUserResult,
 } from "./services/user-service";
@@ -16,15 +18,17 @@ type DatabaseCheck = () => Promise<void>;
 type UserRegistration = (input: RegisterUserInput) => Promise<RegisterUserResult>;
 type UserLogin = (input: LoginUserInput) => Promise<LoginUserResult>;
 type CurrentUserLookup = (token: string) => Promise<CurrentUserResult>;
+type UserLogout = (token: string) => Promise<LogoutResult>;
 
 export function createApp(
   databaseCheck: DatabaseCheck = checkDatabaseConnection,
   userRegistration: UserRegistration = registerUser,
   userLogin: UserLogin = loginUser,
   currentUser: CurrentUserLookup = getCurrentUser,
+  userLogout: UserLogout = logoutUser,
 ) {
   return new Elysia()
-    .use(createUsersRoute(userRegistration, userLogin, currentUser))
+    .use(createUsersRoute(userRegistration, userLogin, currentUser, userLogout))
     .get("/health", async ({ set }) => {
       try {
         await databaseCheck();
