@@ -1,4 +1,4 @@
-import { expect, test } from "bun:test";
+import { expect, mock, spyOn, test } from "bun:test";
 import { createApp } from "../src/app";
 import {
   createCurrentUserService,
@@ -96,6 +96,34 @@ test("non-email database errors are not converted to duplicate-email results", a
   });
 
   await expect(register(registrationInput)).rejects.toBe(databaseError);
+});
+
+test("unexpected service errors return a generic JSON response without exposing details", async () => {
+  const sensitiveErrorMessage = "SQL query failed with password=secret";
+  const errorSpy = spyOn(console, "error").mockImplementation(() => {});
+  const app = createApp(
+    async () => {},
+    async () => {
+      throw new Error(sensitiveErrorMessage);
+    },
+  );
+
+  try {
+    const response = await app.handle(
+      new Request("http://localhost/api/users", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify(registrationInput),
+      }),
+    );
+
+    expect(response.status).toBe(500);
+    expect(await response.json()).toEqual({ error: "Internal Server Error" });
+    expect(errorSpy).toHaveBeenCalledWith("Unhandled application error:", "UNKNOWN");
+    expect(JSON.stringify(errorSpy.mock.calls)).not.toContain(sensitiveErrorMessage);
+  } finally {
+    mock.restore();
+  }
 });
 
 test("login verifies bcrypt, stores a session, and returns its UUID token", async () => {

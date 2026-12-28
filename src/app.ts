@@ -28,6 +28,20 @@ export function createApp(
   userLogout: UserLogout = logoutUser,
 ) {
   return new Elysia()
+    .onError(({ code, set }) => {
+      if (
+        code === "VALIDATION" ||
+        code === "NOT_FOUND" ||
+        code === "PARSE" ||
+        code === "INVALID_COOKIE_SIGNATURE"
+      ) {
+        return;
+      }
+
+      console.error("Unhandled application error:", code);
+      set.status = 500;
+      return { error: "Internal Server Error" };
+    })
     .use(createUsersRoute(userRegistration, userLogin, currentUser, userLogout))
     .get("/health", async ({ set }) => {
       try {
