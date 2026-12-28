@@ -3,6 +3,7 @@ import { createApp } from "../src/app";
 import {
   createCurrentUserService,
   createLoginService,
+  createLogoutService,
   createUserService,
   type LoginUserInput,
   type RegisterUserInput,
@@ -280,4 +281,96 @@ test("current-user database errors are not converted into unauthorized results",
   });
 
   await expect(currentUser("valid-looking-token")).rejects.toBe(databaseError);
+});
+
+test("logout deletes only the matching session and returns success", async () => {
+  const token = "550e8400-e29b-41d4-a716-446655440000";
+  const otherToken = "550e8400-e29b-41d4-a716-446655440001";
+  const activeSessions = new Set([token, otherToken]);
+  const logout = createLogoutService(async (sessionToken) =>
+    activeSessions.delete(sessionToken),
+  );
+  const app = createApp(
+    async () => {},
+    async () => ({ kind: "created" }),
+    async () => ({ kind: "invalid_credentials" }),
+    async () => ({ kind: "unauthorized" }),
+    logout,
+  );
+  const response = await app.handle(
+    new Request("http://localhost/api/users/logout", {
+      method: "DELETE",
+      headers: { authorization: `Bearer ${token}` },
+    }),
+  );
+
+  expect(response.status).toBe(200);
+  expect(await response.json()).toEqual({ data: "OK" });
+  expect(activeSessions).toEqual(new Set([otherToken]));
+
+  const repeatedLogout = await app.handle(
+    new Request("http://localhost/api/users/logout", {
+      method: "DELETE",
+      headers: { authorization: `Bearer ${token}` },
+    }),
+  );
+  expect(repeatedLogout.status).toBe(401);
+  expect(await repeatedLogout.json()).toEqual({ error: "Unauthorized" });
+});
+
+test("missing or malformed logout headers return unauthorized without calling the service", async () => {
+  let logoutCalled = false;
+  const app = createApp(
+    async () => {},
+    async () => ({ kind: "created" }),
+    async () => ({ kind: "invalid_credentials" }),
+    async () => ({ kind: "unauthorized" }),
+    async () => {
+      logoutCalled = true;
+      return { kind: "unauthorized" };
+    },
+  );
+
+  for (const authorization of [undefined, "Basic token", "Bearer ", "Bearer token extra"]) {
+    const headers = authorization ? { authorization } : undefined;
+    const response = await app.handle(
+      new Request("http://localhost/api/users/logout", {
+        method: "DELETE",
+        headers,
+      }),
+    );
+
+    expect(response.status).toBe(401);
+    expect(await response.json()).toEqual({ error: "Unauthorized" });
+  }
+
+  expect(logoutCalled).toBe(false);
+});
+
+test("unknown logout token returns unauthorized", async () => {
+  const app = createApp(
+    async () => {},
+    async () => ({ kind: "created" }),
+    async () => ({ kind: "invalid_credentials" }),
+    async () => ({ kind: "unauthorized" }),
+    createLogoutService(async () => false),
+  );
+  const response = await app.handle(
+    new Request("http://localhost/api/users/logout", {
+      method: "DELETE",
+      headers: { authorization: "Bearer unknown-token" },
+    }),
+  );
+
+  expect(response.status).toBe(401);
+  expect(await response.json()).toEqual({ error: "Unauthorized" });
+});
+
+test("logout database errors are propagated by the service", async () => {
+  const databaseError = new Error("session delete failed");
+  const logout = createLogoutService(async () => {
+    throw databaseError;
+  });
+
+  await expect(logout("valid-looking-token")).rejects.toBe(databaseError);
 });

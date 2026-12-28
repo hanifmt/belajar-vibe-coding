@@ -30,6 +30,8 @@ export type CurrentUserResult =
   | { kind: "authenticated"; user: CurrentUserProfile }
   | { kind: "unauthorized" };
 
+export type LogoutResult = { kind: "logged_out" } | { kind: "unauthorized" };
+
 type InsertUser = (
   user: Pick<typeof users.$inferInsert, "name" | "email" | "password">,
 ) => Promise<void>;
@@ -46,6 +48,7 @@ type CurrentUserRecord = Pick<
   "id" | "name" | "email" | "createdAt"
 >;
 type FindUserBySessionToken = (token: string) => Promise<CurrentUserRecord | undefined>;
+type DeleteSessionByToken = (token: string) => Promise<boolean>;
 
 function isEmailDuplicateError(error: unknown): boolean {
   if (typeof error !== "object" || error === null || !("code" in error)) {
@@ -159,3 +162,19 @@ export function createCurrentUserService(
 }
 
 export const getCurrentUser = createCurrentUserService();
+
+export function createLogoutService(
+  deleteSessionByToken: DeleteSessionByToken = async (token) => {
+    const [result] = await getDatabase()
+      .delete(sessions)
+      .where(eq(sessions.token, token));
+    return result.affectedRows === 1;
+  },
+) {
+  return async (token: string): Promise<LogoutResult> => {
+    const deleted = await deleteSessionByToken(token);
+    return deleted ? { kind: "logged_out" } : { kind: "unauthorized" };
+  };
+}
+
+export const logoutUser = createLogoutService();
