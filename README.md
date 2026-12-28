@@ -46,6 +46,35 @@ Log in with an existing account using `POST /api/users/login`:
 
 A successful login returns HTTP `200` with `{"data":"<UUID session>"}`. The returned token is a secret bearer credential and should be stored securely by the client. An unknown email or incorrect password returns HTTP `401` with `{"error":"Email atau password salah"}`.
 
+## Current user
+
+Get the public profile associated with a valid login session using `GET /api/users/current`:
+
+```http
+Authorization: Bearer <token>
+```
+
+A successful request returns HTTP `200` with the user's public profile:
+
+```json
+{
+  "data": {
+    "id": 1,
+    "name": "Admin",
+    "email": "admin@mail.com",
+    "created_at": "2026-12-28T10:00:00.000Z"
+  }
+}
+```
+
+A missing, malformed, or unknown token returns HTTP `401`:
+
+```json
+{
+  "error": "Unauthorized"
+}
+```
+
 ## Database schema and migrations
 
 Define tables in `src/db/schema.ts`. Generate a migration after making schema changes with:
