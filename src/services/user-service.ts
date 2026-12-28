@@ -50,6 +50,10 @@ type CurrentUserRecord = Pick<
 type FindUserBySessionToken = (token: string) => Promise<CurrentUserRecord | undefined>;
 type DeleteSessionByToken = (token: string) => Promise<boolean>;
 
+const dummyPasswordHash = Bun.password.hash(crypto.randomUUID(), {
+  algorithm: "bcrypt",
+});
+
 function isEmailDuplicateError(error: unknown): boolean {
   if (typeof error !== "object" || error === null || !("code" in error)) {
     return false;
@@ -115,7 +119,10 @@ export function createLoginService(
 ) {
   return async (input: LoginUserInput): Promise<LoginUserResult> => {
     const user = await findUserByEmail(input.email);
-    if (!user || !(await verifyPassword(input.password, user.password))) {
+    const passwordHash = user?.password ?? (await dummyPasswordHash);
+    const passwordMatches = await verifyPassword(input.password, passwordHash);
+
+    if (!user || !passwordMatches) {
       return { kind: "invalid_credentials" };
     }
 

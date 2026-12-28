@@ -129,6 +129,7 @@ test("unknown email and wrong password return the same error and do not create s
   const passwordHash = await Bun.password.hash("admin", { algorithm: "bcrypt" });
   const responses = [];
   let sessionInsertions = 0;
+  let passwordVerifications = 0;
 
   for (const scenario of [
     { user: undefined, password: "admin" },
@@ -138,6 +139,10 @@ test("unknown email and wrong password return the same error and do not create s
       async () => scenario.user,
       async () => {
         sessionInsertions += 1;
+      },
+      async (password, storedHash) => {
+        passwordVerifications += 1;
+        return Bun.password.verify(password, storedHash);
       },
     );
     const app = createApp(async () => {}, async () => ({ kind: "created" }), login);
@@ -156,6 +161,7 @@ test("unknown email and wrong password return the same error and do not create s
     { status: 401, body: { error: "Email atau password salah" } },
   ]);
   expect(sessionInsertions).toBe(0);
+  expect(passwordVerifications).toBe(2);
 });
 
 test("invalid login input returns 422 without calling the login service", async () => {
