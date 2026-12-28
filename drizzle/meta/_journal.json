@@ -15,6 +15,13 @@
       "when": 1798447936757,
       "tag": "0001_workable_korg",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "5",
+      "when": 1798452705324,
+      "tag": "0002_smart_hellfire_club",
+      "breakpoints": true
     }
   ]
 }

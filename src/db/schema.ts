@@ -28,6 +28,7 @@ export const sessions = mysqlTable(
       .notNull()
       .references(() => users.id, { onDelete: "cascade" }),
     createdAt: timestamp("created_at").defaultNow().notNull(),
+    expiresAt: timestamp("expires_at").notNull(),
   },
   (table) => [
     uniqueIndex("sessions_token_unique").on(table.token),

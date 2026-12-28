@@ -2,6 +2,8 @@ import { eq } from "drizzle-orm";
 import { getDatabase } from "../db";
 import { sessions, users } from "../db/schema";
 
+const SESSION_DURATION_MS = 30 * 24 * 60 * 60 * 1000;
+
 export type RegisterUserInput = {
   name: string;
   email: string;
@@ -39,14 +41,15 @@ type PasswordHasher = (password: string) => Promise<string>;
 type UserCredentials = Pick<typeof users.$inferSelect, "id" | "password">;
 type FindUserByEmail = (email: string) => Promise<UserCredentials | undefined>;
 type InsertSession = (
-  session: Pick<typeof sessions.$inferInsert, "token" | "userId">,
+  session: Pick<typeof sessions.$inferInsert, "token" | "userId" | "expiresAt">,
 ) => Promise<void>;
 type PasswordVerifier = (password: string, passwordHash: string) => Promise<boolean>;
 type TokenGenerator = () => string;
 type CurrentUserRecord = Pick<
   typeof users.$inferSelect,
   "id" | "name" | "email" | "createdAt"
->;
+> &
+  Pick<typeof sessions.$inferSelect, "expiresAt">;
 type FindUserBySessionToken = (token: string) => Promise<CurrentUserRecord | undefined>;
 type DeleteSessionByToken = (token: string) => Promise<boolean>;
 
@@ -127,7 +130,11 @@ export function createLoginService(
     }
 
     const token = generateToken();
-    await insertSession({ token, userId: user.id });
+    await insertSession({
+      token,
+      userId: user.id,
+      expiresAt: new Date(Date.now() + SESSION_DURATION_MS),
+    });
     return { kind: "authenticated", token };
   };
 }
@@ -142,6 +149,7 @@ export function createCurrentUserService(
         name: users.name,
         email: users.email,
         createdAt: users.createdAt,
+        expiresAt: sessions.expiresAt,
       })
       .from(sessions)
       .innerJoin(users, eq(sessions.userId, users.id))
@@ -152,7 +160,7 @@ export function createCurrentUserService(
 ) {
   return async (token: string): Promise<CurrentUserResult> => {
     const user = await findUserBySessionToken(token);
-    if (!user) {
+    if (!user || user.expiresAt.getTime() <= Date.now()) {
       return { kind: "unauthorized" };
     }
 
