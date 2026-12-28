@@ -44,7 +44,7 @@ Log in with an existing account using `POST /api/users/login`:
 }
 ```
 
-A successful login returns HTTP `200` with `{"data":"<UUID session>"}`. The returned token is a secret bearer credential and should be stored securely by the client. An unknown email or incorrect password returns HTTP `401` with `{"error":"Email atau password salah"}`.
+A successful login returns HTTP `200` with `{"data":"<UUID session>"}`. The returned token is a secret bearer credential and should be stored securely by the client; the database stores only its SHA-256 digest. Existing sessions are revoked when applying the token-hashing migration, so users must log in again. An unknown email or incorrect password returns HTTP `401` with `{"error":"Email atau password salah"}`.
 
 Login sessions expire 30 days after they are created. An expired token is no longer accepted by the current-user endpoint.
 

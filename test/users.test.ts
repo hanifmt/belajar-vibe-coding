@@ -5,6 +5,7 @@ import {
   createLoginService,
   createLogoutService,
   createUserService,
+  hashSessionToken,
   type LoginUserInput,
   type RegisterUserInput,
 } from "../src/services/user-service";
@@ -101,7 +102,7 @@ test("non-email database errors are not converted to duplicate-email results", a
 test("login verifies bcrypt, stores a session, and returns its UUID token", async () => {
   const passwordHash = await Bun.password.hash("admin", { algorithm: "bcrypt" });
   let insertedSession:
-    | { token: string; userId: number; expiresAt: Date }
+    | { tokenHash: string; userId: number; expiresAt: Date }
     | undefined;
   const login = createLoginService(
     async () => ({ id: 42, password: passwordHash }),
@@ -124,10 +125,14 @@ test("login verifies bcrypt, stores a session, and returns its UUID token", asyn
   expect(body.data).toMatch(
     /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i,
   );
-  expect(insertedSession).toMatchObject({ token: body.data, userId: 42 });
+  expect(insertedSession).toMatchObject({
+    tokenHash: hashSessionToken(body.data),
+    userId: 42,
+  });
   if (!insertedSession) {
     throw new Error("Expected session to be inserted");
   }
+  expect(insertedSession.tokenHash).not.toBe(body.data);
   expect(insertedSession.expiresAt.getTime()).toBeGreaterThanOrEqual(
     requestStartedAt + 30 * 24 * 60 * 60 * 1000,
   );
@@ -213,9 +218,9 @@ test("session persistence errors are propagated by the login service", async () 
 
 test("current user returns only public profile fields for a valid bearer token", async () => {
   const token = "550e8400-e29b-41d4-a716-446655440000";
-  let receivedToken: string | undefined;
+  let receivedTokenHash: string | undefined;
   const currentUser = createCurrentUserService(async (sessionToken) => {
-    receivedToken = sessionToken;
+    receivedTokenHash = sessionToken;
     return {
       id: 1,
       name: "Admin",
@@ -238,7 +243,8 @@ test("current user returns only public profile fields for a valid bearer token",
   const body = await response.json();
 
   expect(response.status).toBe(200);
-  expect(receivedToken).toBe(token);
+  expect(receivedTokenHash).toBe(hashSessionToken(token));
+  expect(receivedTokenHash).not.toBe(token);
   expect(body).toEqual({
     data: {
       id: 1,
@@ -329,10 +335,12 @@ test("current-user database errors are not converted into unauthorized results",
 test("logout deletes only the matching session and returns success", async () => {
   const token = "550e8400-e29b-41d4-a716-446655440000";
   const otherToken = "550e8400-e29b-41d4-a716-446655440001";
-  const activeSessions = new Set([token, otherToken]);
-  const logout = createLogoutService(async (sessionToken) =>
-    activeSessions.delete(sessionToken),
-  );
+  const activeSessions = new Set([hashSessionToken(token), hashSessionToken(otherToken)]);
+  let receivedTokenHash: string | undefined;
+  const logout = createLogoutService(async (sessionTokenHash) => {
+    receivedTokenHash = sessionTokenHash;
+    return activeSessions.delete(sessionTokenHash);
+  });
   const app = createApp(
     async () => {},
     async () => ({ kind: "created" }),
@@ -349,7 +357,9 @@ test("logout deletes only the matching session and returns success", async () =>
 
   expect(response.status).toBe(200);
   expect(await response.json()).toEqual({ data: "OK" });
-  expect(activeSessions).toEqual(new Set([otherToken]));
+  expect(receivedTokenHash).toBe(hashSessionToken(token));
+  expect(receivedTokenHash).not.toBe(token);
+  expect(activeSessions).toEqual(new Set([hashSessionToken(otherToken)]));
 
   const repeatedLogout = await app.handle(
     new Request("http://localhost/api/users/logout", {

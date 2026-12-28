@@ -1,8 +1,13 @@
+import { createHash } from "node:crypto";
 import { eq } from "drizzle-orm";
 import { getDatabase } from "../db";
 import { sessions, users } from "../db/schema";
 
 const SESSION_DURATION_MS = 30 * 24 * 60 * 60 * 1000;
+
+export function hashSessionToken(token: string): string {
+  return createHash("sha256").update(token).digest("hex");
+}
 
 export type RegisterUserInput = {
   name: string;
@@ -41,7 +46,10 @@ type PasswordHasher = (password: string) => Promise<string>;
 type UserCredentials = Pick<typeof users.$inferSelect, "id" | "password">;
 type FindUserByEmail = (email: string) => Promise<UserCredentials | undefined>;
 type InsertSession = (
-  session: Pick<typeof sessions.$inferInsert, "token" | "userId" | "expiresAt">,
+  session: Pick<
+    typeof sessions.$inferInsert,
+    "tokenHash" | "userId" | "expiresAt"
+  >,
 ) => Promise<void>;
 type PasswordVerifier = (password: string, passwordHash: string) => Promise<boolean>;
 type TokenGenerator = () => string;
@@ -50,8 +58,8 @@ type CurrentUserRecord = Pick<
   "id" | "name" | "email" | "createdAt"
 > &
   Pick<typeof sessions.$inferSelect, "expiresAt">;
-type FindUserBySessionToken = (token: string) => Promise<CurrentUserRecord | undefined>;
-type DeleteSessionByToken = (token: string) => Promise<boolean>;
+type FindUserBySessionToken = (tokenHash: string) => Promise<CurrentUserRecord | undefined>;
+type DeleteSessionByToken = (tokenHash: string) => Promise<boolean>;
 
 const dummyPasswordHash = Bun.password.hash(crypto.randomUUID(), {
   algorithm: "bcrypt",
@@ -131,7 +139,7 @@ export function createLoginService(
 
     const token = generateToken();
     await insertSession({
-      token,
+      tokenHash: hashSessionToken(token),
       userId: user.id,
       expiresAt: new Date(Date.now() + SESSION_DURATION_MS),
     });
@@ -142,7 +150,7 @@ export function createLoginService(
 export const loginUser = createLoginService();
 
 export function createCurrentUserService(
-  findUserBySessionToken: FindUserBySessionToken = async (token) => {
+  findUserBySessionToken: FindUserBySessionToken = async (tokenHash) => {
     const [user] = await getDatabase()
       .select({
         id: users.id,
@@ -153,13 +161,13 @@ export function createCurrentUserService(
       })
       .from(sessions)
       .innerJoin(users, eq(sessions.userId, users.id))
-      .where(eq(sessions.token, token))
+      .where(eq(sessions.tokenHash, tokenHash))
       .limit(1);
     return user;
   },
 ) {
   return async (token: string): Promise<CurrentUserResult> => {
-    const user = await findUserBySessionToken(token);
+    const user = await findUserBySessionToken(hashSessionToken(token));
     if (!user || user.expiresAt.getTime() <= Date.now()) {
       return { kind: "unauthorized" };
     }
@@ -179,15 +187,15 @@ export function createCurrentUserService(
 export const getCurrentUser = createCurrentUserService();
 
 export function createLogoutService(
-  deleteSessionByToken: DeleteSessionByToken = async (token) => {
+  deleteSessionByToken: DeleteSessionByToken = async (tokenHash) => {
     const [result] = await getDatabase()
       .delete(sessions)
-      .where(eq(sessions.token, token));
+      .where(eq(sessions.tokenHash, tokenHash));
     return result.affectedRows === 1;
   },
 ) {
   return async (token: string): Promise<LogoutResult> => {
-    const deleted = await deleteSessionByToken(token);
+    const deleted = await deleteSessionByToken(hashSessionToken(token));
     return deleted ? { kind: "logged_out" } : { kind: "unauthorized" };
   };
 }
