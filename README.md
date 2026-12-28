@@ -19,6 +19,20 @@ The server listens on port `3000` by default. Set `PORT` in `.env` to use a diff
 
 `GET /health` checks the MySQL connection. It returns HTTP `200` when the database is reachable and `503` when it is not.
 
+## User registration
+
+After applying the database migrations, register a user with `POST /api/users`:
+
+```json
+{
+  "name": "Admin",
+  "email": "admin@mail.com",
+  "password": "admin"
+}
+```
+
+A successful registration returns HTTP `201` with `{"data":"OK"}`. An email that is already registered returns HTTP `409` with `{"error":"Email sudah terdaftar"}`. Passwords are stored as bcrypt hashes and are never included in the response.
+
 ## Database schema and migrations
 
 Define tables in `src/db/schema.ts`. Generate a migration after making schema changes with:

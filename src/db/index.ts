@@ -8,7 +8,7 @@ type Database = MySql2Database<typeof schema> & { $client: Pool };
 let pool: Pool | undefined;
 let database: Database | undefined;
 
-function getDatabase(): Database {
+export function getDatabase(): Database {
   if (database) {
     return database;
   }
