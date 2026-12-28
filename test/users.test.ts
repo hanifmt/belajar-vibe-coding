@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 import { createApp } from "../src/app";
 import {
+  createCurrentUserService,
   createLoginService,
   createUserService,
   type LoginUserInput,
@@ -189,4 +190,94 @@ test("session persistence errors are propagated by the login service", async () 
   );
 
   await expect(login(loginInput)).rejects.toBe(databaseError);
+});
+
+test("current user returns only public profile fields for a valid bearer token", async () => {
+  const token = "550e8400-e29b-41d4-a716-446655440000";
+  let receivedToken: string | undefined;
+  const currentUser = createCurrentUserService(async (sessionToken) => {
+    receivedToken = sessionToken;
+    return {
+      id: 1,
+      name: "Admin",
+      email: "admin@mail.com",
+      createdAt: new Date("2026-12-28T10:00:00.000Z"),
+    };
+  });
+  const app = createApp(
+    async () => {},
+    async () => ({ kind: "created" }),
+    async () => ({ kind: "invalid_credentials" }),
+    currentUser,
+  );
+  const response = await app.handle(
+    new Request("http://localhost/api/users/current", {
+      headers: { authorization: `Bearer ${token}` },
+    }),
+  );
+  const body = await response.json();
+
+  expect(response.status).toBe(200);
+  expect(receivedToken).toBe(token);
+  expect(body).toEqual({
+    data: {
+      id: 1,
+      name: "Admin",
+      email: "admin@mail.com",
+      created_at: "2026-12-28T10:00:00.000Z",
+    },
+  });
+  expect(Object.keys(body.data).sort()).toEqual(["created_at", "email", "id", "name"]);
+  expect(JSON.stringify(body)).not.toContain(token);
+});
+
+test("missing or malformed authorization headers return the same unauthorized response", async () => {
+  let currentUserCalled = false;
+  const app = createApp(
+    async () => {},
+    async () => ({ kind: "created" }),
+    async () => ({ kind: "invalid_credentials" }),
+    async () => {
+      currentUserCalled = true;
+      return { kind: "unauthorized" };
+    },
+  );
+
+  for (const authorization of [undefined, "Basic token", "Bearer ", "Bearer token extra"]) {
+    const headers = authorization ? { authorization } : undefined;
+    const response = await app.handle(
+      new Request("http://localhost/api/users/current", { headers }),
+    );
+
+    expect(response.status).toBe(401);
+    expect(await response.json()).toEqual({ error: "Unauthorized" });
+  }
+
+  expect(currentUserCalled).toBe(false);
+});
+
+test("an unknown session token returns unauthorized", async () => {
+  const app = createApp(
+    async () => {},
+    async () => ({ kind: "created" }),
+    async () => ({ kind: "invalid_credentials" }),
+    createCurrentUserService(async () => undefined),
+  );
+  const response = await app.handle(
+    new Request("http://localhost/api/users/current", {
+      headers: { authorization: "Bearer unknown-token" },
+    }),
+  );
+
+  expect(response.status).toBe(401);
+  expect(await response.json()).toEqual({ error: "Unauthorized" });
+});
+
+test("current-user database errors are not converted into unauthorized results", async () => {
+  const databaseError = new Error("session query failed");
+  const currentUser = createCurrentUserService(async () => {
+    throw databaseError;
+  });
+
+  await expect(currentUser("valid-looking-token")).rejects.toBe(databaseError);
 });

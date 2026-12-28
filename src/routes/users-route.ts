@@ -1,7 +1,9 @@
 import { Elysia, t } from "elysia";
 import {
+  getCurrentUser,
   loginUser,
   registerUser,
+  type CurrentUserResult,
   type LoginUserInput,
   type LoginUserResult,
   type RegisterUserInput,
@@ -11,10 +13,12 @@ type RegisterUser = (input: RegisterUserInput) => Promise<
   { kind: "created" } | { kind: "email_exists" }
 >;
 type LoginUser = (input: LoginUserInput) => Promise<LoginUserResult>;
+type CurrentUserLookup = (token: string) => Promise<CurrentUserResult>;
 
 export function createUsersRoute(
   register: RegisterUser = registerUser,
   login: LoginUser = loginUser,
+  currentUser: CurrentUserLookup = getCurrentUser,
 ) {
   return new Elysia()
     .post(
@@ -63,5 +67,23 @@ export function createUsersRoute(
           { additionalProperties: false },
         ),
       },
-    );
+    )
+    .get("/api/users/current", async ({ headers, set }) => {
+      const authorization = headers.authorization?.trim();
+      const match = authorization?.match(/^Bearer\s+(\S+)$/i);
+
+      if (!match) {
+        set.status = 401;
+        return { error: "Unauthorized" };
+      }
+
+      const result = await currentUser(match[1]);
+      if (result.kind === "unauthorized") {
+        set.status = 401;
+        return { error: "Unauthorized" };
+      }
+
+      set.status = 200;
+      return { data: result.user };
+    });
 }

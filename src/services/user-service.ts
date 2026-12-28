@@ -19,6 +19,17 @@ export type LoginUserResult =
   | { kind: "authenticated"; token: string }
   | { kind: "invalid_credentials" };
 
+export type CurrentUserProfile = {
+  id: number;
+  name: string;
+  email: string;
+  created_at: string;
+};
+
+export type CurrentUserResult =
+  | { kind: "authenticated"; user: CurrentUserProfile }
+  | { kind: "unauthorized" };
+
 type InsertUser = (
   user: Pick<typeof users.$inferInsert, "name" | "email" | "password">,
 ) => Promise<void>;
@@ -30,6 +41,11 @@ type InsertSession = (
 ) => Promise<void>;
 type PasswordVerifier = (password: string, passwordHash: string) => Promise<boolean>;
 type TokenGenerator = () => string;
+type CurrentUserRecord = Pick<
+  typeof users.$inferSelect,
+  "id" | "name" | "email" | "createdAt"
+>;
+type FindUserBySessionToken = (token: string) => Promise<CurrentUserRecord | undefined>;
 
 function isEmailDuplicateError(error: unknown): boolean {
   if (typeof error !== "object" || error === null || !("code" in error)) {
@@ -107,3 +123,39 @@ export function createLoginService(
 }
 
 export const loginUser = createLoginService();
+
+export function createCurrentUserService(
+  findUserBySessionToken: FindUserBySessionToken = async (token) => {
+    const [user] = await getDatabase()
+      .select({
+        id: users.id,
+        name: users.name,
+        email: users.email,
+        createdAt: users.createdAt,
+      })
+      .from(sessions)
+      .innerJoin(users, eq(sessions.userId, users.id))
+      .where(eq(sessions.token, token))
+      .limit(1);
+    return user;
+  },
+) {
+  return async (token: string): Promise<CurrentUserResult> => {
+    const user = await findUserBySessionToken(token);
+    if (!user) {
+      return { kind: "unauthorized" };
+    }
+
+    return {
+      kind: "authenticated",
+      user: {
+        id: user.id,
+        name: user.name,
+        email: user.email,
+        created_at: user.createdAt.toISOString(),
+      },
+    };
+  };
+}
+
+export const getCurrentUser = createCurrentUserService();
