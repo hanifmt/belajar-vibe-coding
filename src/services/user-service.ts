@@ -1,5 +1,6 @@
+import { eq } from "drizzle-orm";
 import { getDatabase } from "../db";
-import { users } from "../db/schema";
+import { sessions, users } from "../db/schema";
 
 export type RegisterUserInput = {
   name: string;
@@ -9,10 +10,26 @@ export type RegisterUserInput = {
 
 export type RegisterUserResult = { kind: "created" } | { kind: "email_exists" };
 
+export type LoginUserInput = {
+  email: string;
+  password: string;
+};
+
+export type LoginUserResult =
+  | { kind: "authenticated"; token: string }
+  | { kind: "invalid_credentials" };
+
 type InsertUser = (
   user: Pick<typeof users.$inferInsert, "name" | "email" | "password">,
 ) => Promise<void>;
 type PasswordHasher = (password: string) => Promise<string>;
+type UserCredentials = Pick<typeof users.$inferSelect, "id" | "password">;
+type FindUserByEmail = (email: string) => Promise<UserCredentials | undefined>;
+type InsertSession = (
+  session: Pick<typeof sessions.$inferInsert, "token" | "userId">,
+) => Promise<void>;
+type PasswordVerifier = (password: string, passwordHash: string) => Promise<boolean>;
+type TokenGenerator = () => string;
 
 function isEmailDuplicateError(error: unknown): boolean {
   if (typeof error !== "object" || error === null || !("code" in error)) {
@@ -60,3 +77,33 @@ export function createUserService(
 }
 
 export const registerUser = createUserService();
+
+export function createLoginService(
+  findUserByEmail: FindUserByEmail = async (email) => {
+    const [user] = await getDatabase()
+      .select({ id: users.id, password: users.password })
+      .from(users)
+      .where(eq(users.email, email))
+      .limit(1);
+    return user;
+  },
+  insertSession: InsertSession = async (session) => {
+    await getDatabase().insert(sessions).values(session);
+  },
+  verifyPassword: PasswordVerifier = (password, passwordHash) =>
+    Bun.password.verify(password, passwordHash),
+  generateToken: TokenGenerator = () => crypto.randomUUID(),
+) {
+  return async (input: LoginUserInput): Promise<LoginUserResult> => {
+    const user = await findUserByEmail(input.email);
+    if (!user || !(await verifyPassword(input.password, user.password))) {
+      return { kind: "invalid_credentials" };
+    }
+
+    const token = generateToken();
+    await insertSession({ token, userId: user.id });
+    return { kind: "authenticated", token };
+  };
+}
+
+export const loginUser = createLoginService();

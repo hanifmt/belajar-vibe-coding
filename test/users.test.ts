@@ -1,9 +1,19 @@
 import { expect, test } from "bun:test";
 import { createApp } from "../src/app";
-import { createUserService, type RegisterUserInput } from "../src/services/user-service";
+import {
+  createLoginService,
+  createUserService,
+  type LoginUserInput,
+  type RegisterUserInput,
+} from "../src/services/user-service";
 
 const registrationInput: RegisterUserInput = {
   name: "Admin",
+  email: "admin@mail.com",
+  password: "admin",
+};
+
+const loginInput: LoginUserInput = {
   email: "admin@mail.com",
   password: "admin",
 };
@@ -84,4 +94,99 @@ test("non-email database errors are not converted to duplicate-email results", a
   });
 
   await expect(register(registrationInput)).rejects.toBe(databaseError);
+});
+
+test("login verifies bcrypt, stores a session, and returns its UUID token", async () => {
+  const passwordHash = await Bun.password.hash("admin", { algorithm: "bcrypt" });
+  let insertedSession: { token: string; userId: number } | undefined;
+  const login = createLoginService(
+    async () => ({ id: 42, password: passwordHash }),
+    async (session) => {
+      insertedSession = session;
+    },
+  );
+  const app = createApp(async () => {}, async () => ({ kind: "created" }), login);
+  const response = await app.handle(
+    new Request("http://localhost/api/users/login", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(loginInput),
+    }),
+  );
+  const body = await response.json();
+
+  expect(response.status).toBe(200);
+  expect(body.data).toMatch(
+    /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i,
+  );
+  expect(insertedSession).toEqual({ token: body.data, userId: 42 });
+  expect(JSON.stringify(body)).not.toContain(passwordHash);
+});
+
+test("unknown email and wrong password return the same error and do not create sessions", async () => {
+  const passwordHash = await Bun.password.hash("admin", { algorithm: "bcrypt" });
+  const responses = [];
+  let sessionInsertions = 0;
+
+  for (const scenario of [
+    { user: undefined, password: "admin" },
+    { user: { id: 42, password: passwordHash }, password: "wrong-password" },
+  ]) {
+    const login = createLoginService(
+      async () => scenario.user,
+      async () => {
+        sessionInsertions += 1;
+      },
+    );
+    const app = createApp(async () => {}, async () => ({ kind: "created" }), login);
+    const response = await app.handle(
+      new Request("http://localhost/api/users/login", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ ...loginInput, password: scenario.password }),
+      }),
+    );
+    responses.push({ status: response.status, body: await response.json() });
+  }
+
+  expect(responses).toEqual([
+    { status: 401, body: { error: "Email atau password salah" } },
+    { status: 401, body: { error: "Email atau password salah" } },
+  ]);
+  expect(sessionInsertions).toBe(0);
+});
+
+test("invalid login input returns 422 without calling the login service", async () => {
+  let loginCalled = false;
+  const app = createApp(
+    async () => {},
+    async () => ({ kind: "created" }),
+    async () => {
+      loginCalled = true;
+      return { kind: "invalid_credentials" };
+    },
+  );
+  const response = await app.handle(
+    new Request("http://localhost/api/users/login", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ ...loginInput, email: "invalid-email" }),
+    }),
+  );
+
+  expect(response.status).toBe(422);
+  expect(loginCalled).toBe(false);
+});
+
+test("session persistence errors are propagated by the login service", async () => {
+  const passwordHash = await Bun.password.hash("admin", { algorithm: "bcrypt" });
+  const databaseError = new Error("session insert failed");
+  const login = createLoginService(
+    async () => ({ id: 42, password: passwordHash }),
+    async () => {
+      throw databaseError;
+    },
+  );
+
+  await expect(login(loginInput)).rejects.toBe(databaseError);
 });
