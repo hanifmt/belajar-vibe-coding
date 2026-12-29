@@ -23,7 +23,7 @@ export const sessions = mysqlTable(
   "sessions",
   {
     id: int("id").autoincrement().primaryKey(),
-    token: varchar("token", { length: 255 }).notNull(),
+    tokenHash: varchar("token_hash", { length: 64 }).notNull(),
     userId: int("user_id")
       .notNull()
       .references(() => users.id, { onDelete: "cascade" }),
@@ -31,7 +31,7 @@ export const sessions = mysqlTable(
     expiresAt: timestamp("expires_at").notNull(),
   },
   (table) => [
-    uniqueIndex("sessions_token_unique").on(table.token),
+    uniqueIndex("sessions_token_hash_unique").on(table.tokenHash),
     index("sessions_user_id_idx").on(table.userId),
   ],
 );
