@@ -100,7 +100,9 @@ test("non-email database errors are not converted to duplicate-email results", a
 
 test("login verifies bcrypt, stores a session, and returns its UUID token", async () => {
   const passwordHash = await Bun.password.hash("admin", { algorithm: "bcrypt" });
-  let insertedSession: { token: string; userId: number } | undefined;
+  let insertedSession:
+    | { token: string; userId: number; expiresAt: Date }
+    | undefined;
   const login = createLoginService(
     async () => ({ id: 42, password: passwordHash }),
     async (session) => {
@@ -108,6 +110,7 @@ test("login verifies bcrypt, stores a session, and returns its UUID token", asyn
     },
   );
   const app = createApp(async () => {}, async () => ({ kind: "created" }), login);
+  const requestStartedAt = Date.now();
   const response = await app.handle(
     new Request("http://localhost/api/users/login", {
       method: "POST",
@@ -121,7 +124,16 @@ test("login verifies bcrypt, stores a session, and returns its UUID token", asyn
   expect(body.data).toMatch(
     /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i,
   );
-  expect(insertedSession).toEqual({ token: body.data, userId: 42 });
+  expect(insertedSession).toMatchObject({ token: body.data, userId: 42 });
+  if (!insertedSession) {
+    throw new Error("Expected session to be inserted");
+  }
+  expect(insertedSession.expiresAt.getTime()).toBeGreaterThanOrEqual(
+    requestStartedAt + 30 * 24 * 60 * 60 * 1000,
+  );
+  expect(insertedSession.expiresAt.getTime()).toBeLessThanOrEqual(
+    Date.now() + 30 * 24 * 60 * 60 * 1000,
+  );
   expect(JSON.stringify(body)).not.toContain(passwordHash);
 });
 
@@ -209,6 +221,7 @@ test("current user returns only public profile fields for a valid bearer token",
       name: "Admin",
       email: "admin@mail.com",
       createdAt: new Date("2026-12-28T10:00:00.000Z"),
+      expiresAt: new Date(Date.now() + 1000),
     };
   });
   const app = createApp(
@@ -273,6 +286,30 @@ test("an unknown session token returns unauthorized", async () => {
   const response = await app.handle(
     new Request("http://localhost/api/users/current", {
       headers: { authorization: "Bearer unknown-token" },
+    }),
+  );
+
+  expect(response.status).toBe(401);
+  expect(await response.json()).toEqual({ error: "Unauthorized" });
+});
+
+test("an expired session returns unauthorized", async () => {
+  const currentUser = createCurrentUserService(async () => ({
+    id: 1,
+    name: "Admin",
+    email: "admin@mail.com",
+    createdAt: new Date("2026-12-28T10:00:00.000Z"),
+    expiresAt: new Date(Date.now() - 1),
+  }));
+  const app = createApp(
+    async () => {},
+    async () => ({ kind: "created" }),
+    async () => ({ kind: "invalid_credentials" }),
+    currentUser,
+  );
+  const response = await app.handle(
+    new Request("http://localhost/api/users/current", {
+      headers: { authorization: "Bearer expired-token" },
     }),
   );
 
