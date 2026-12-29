@@ -5,6 +5,7 @@ import { sessions, users } from "../db/schema";
 
 const SESSION_DURATION_MS = 30 * 24 * 60 * 60 * 1000;
 
+/** Menghasilkan digest SHA-256 untuk token sesi sebelum token dicari atau disimpan. */
 export function hashSessionToken(token: string): string {
   return createHash("sha256").update(token).digest("hex");
 }
@@ -65,6 +66,7 @@ const dummyPasswordHash = Bun.password.hash(crypto.randomUUID(), {
   algorithm: "bcrypt",
 });
 
+/** Memastikan error duplicate entry berasal dari unique index email users. */
 function isEmailDuplicateError(error: unknown): boolean {
   if (typeof error !== "object" || error === null || !("code" in error)) {
     return false;
@@ -82,6 +84,7 @@ function isEmailDuplicateError(error: unknown): boolean {
   return `${message} ${sqlMessage}`.includes("users_email_unique");
 }
 
+/** Membuat service registrasi yang menyimpan password bcrypt dan mengenali email duplikat. */
 export function createUserService(
   insertUser: InsertUser = async (user) => {
     await getDatabase().insert(users).values(user);
@@ -112,6 +115,7 @@ export function createUserService(
 
 export const registerUser = createUserService();
 
+/** Membuat service login yang memverifikasi password dan menyimpan sesi 30 hari. */
 export function createLoginService(
   findUserByEmail: FindUserByEmail = async (email) => {
     const [user] = await getDatabase()
@@ -149,6 +153,7 @@ export function createLoginService(
 
 export const loginUser = createLoginService();
 
+/** Membuat service pencarian profil user dari token sesi yang belum kedaluwarsa. */
 export function createCurrentUserService(
   findUserBySessionToken: FindUserBySessionToken = async (tokenHash) => {
     const [user] = await getDatabase()
@@ -186,6 +191,7 @@ export function createCurrentUserService(
 
 export const getCurrentUser = createCurrentUserService();
 
+/** Membuat service logout yang menghapus sesi berdasarkan digest token. */
 export function createLogoutService(
   deleteSessionByToken: DeleteSessionByToken = async (tokenHash) => {
     const [result] = await getDatabase()
