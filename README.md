@@ -19,6 +19,8 @@ The server listens on port `3000` by default. Set `PORT` in `.env` to use a diff
 
 `GET /health` checks the MySQL connection. It returns HTTP `200` when the database is reachable and `503` when it is not.
 
+Unexpected server errors return HTTP `500` with `{"error":"Internal Server Error"}`. Internal exception details are not included in API responses.
+
 ## User registration
 
 After applying the database migrations, register a user with `POST /api/users`:
